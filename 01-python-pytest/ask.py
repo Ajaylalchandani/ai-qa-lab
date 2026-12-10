@@ -16,7 +16,7 @@ def write_log(record):
     with open(log_file, "a", encoding="utf-8") as f:
         f.write(json.dumps(record) + "\n")
 
-def fail(message):
+def fail(message, question, start):
     elapsed = time.perf_counter() - start
     write_log({
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -53,45 +53,44 @@ def ask_gemini(question):
     return model, answer, usage.get("promptTokenCount"), usage.get("candidatesTokenCount")
 
 
-if len(sys.argv) < 2:
-    print("Usage: python ask.py <question>")
-    sys.exit(1)
-question = " ".join(sys.argv[1:])
+def main():
+    if len(sys.argv) < 2:
+        print("Usage: python ask.py <question>")
+        sys.exit(1)
+    question = " ".join(sys.argv[1:])
 
-ask = ask_gemini if PROVIDER == "gemini" else ask_ollama
+    ask = ask_gemini if PROVIDER == "gemini" else ask_ollama
 
-start = time.perf_counter()
-try:
-    model, answer, tokens_in, tokens_out = ask(question)    
-except httpx.ConnectError:
-    fail("Cannot reach Ollama at localhost:11434. Is it running?")
+    start = time.perf_counter()
+    try:
+        model, answer, tokens_in, tokens_out = ask(question)
+    except httpx.ConnectError:
+        fail("Cannot reach Ollama at localhost:11434. Is it running?", question, start)
+    except KeyError as e:
+        fail(f"Missing setting {e}: add it to your .env file", question, start)
+    except httpx.HTTPStatusError as e:
+        fail(f"HTTP {e.response.status_code} from {PROVIDER}", question, start)
+    except httpx.TimeoutException:
+        fail(f"Request timed out after {TIMEOUT_S} seconds.", question, start)
 
-except KeyError as e:
-    fail(f"Missing setting {e}: add it to your .env file")
+    elapsed = time.perf_counter() - start
 
-except httpx.HTTPStatusError as e:
-    fail(f"HTTP {e.response.status_code} from {PROVIDER}")
+    record = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "provider": PROVIDER,
+        "model": model,
+        "question": question,
+        "answer": answer,
+        "tokens_in": tokens_in,
+        "tokens_out": tokens_out,
+        "latency_s": round(elapsed, 2),
+        "status": "ok",
+    }
+    write_log(record)
 
-except httpx.ConnectTimeout:
-    fail(f"Request timed out after {TIMEOUT_S} seconds.")
-
-
-elapsed = time.perf_counter() - start
-
-record = {
-    "timestamp": datetime.now(timezone.utc).isoformat(),
-    "provider": PROVIDER,
-    "model": model,
-    "question": question,
-    "answer": answer,
-    "tokens_in": tokens_in,
-    "tokens_out": tokens_out,
-    "latency_s": round(elapsed, 2),
-    "status": "ok",
-}
-
-write_log(record)
+    print(answer)
+    print(f"[{PROVIDER}/{model}] tokens in: {tokens_in}, out: {tokens_out}, latency: {elapsed:.2f}s")
 
 
-print(answer)
-print(f"[{PROVIDER}/{model}] tokens in: {tokens_in}, out: {tokens_out}, latency: {elapsed:.2f}s")
+if __name__ == "__main__":
+    main()

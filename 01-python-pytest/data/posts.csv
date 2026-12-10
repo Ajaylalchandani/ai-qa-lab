@@ -4,3 +4,6 @@ post_id,expected_status,expected_user_id
 100,200,10
 0,404,
 101,404,
+25,200,3
+-1,404,
+9999,404,

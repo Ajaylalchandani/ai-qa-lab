@@ -4,3 +4,4 @@ node_modules/
 allure-results/
 chroma_db/
 log.jsonl
+allure-report/
